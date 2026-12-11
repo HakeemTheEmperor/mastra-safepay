@@ -3,8 +3,9 @@ dist/
 *.log
 .DS_Store
 coverage/
-mastra.db
-mastra.db-*
+*.db
+*.db-*
+.mastra/
 .env
 .env.*
 !.env.example

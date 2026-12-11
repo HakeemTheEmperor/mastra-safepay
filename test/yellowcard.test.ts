@@ -61,7 +61,7 @@ describe("YellowCardProvider (FR-7, experimental)", () => {
     const [delivery] = sim.settle(providerRef);
 
     expect(provider.verifyWebhook(delivery!.rawBody, delivery!.headers)).toBe(true);
-    expect(provider.verifyWebhook(delivery!.rawBody + " ", delivery!.headers)).toBe(false);
+    expect(provider.verifyWebhook(`${delivery!.rawBody} `, delivery!.headers)).toBe(false);
     expect(provider.verifyWebhook(delivery!.rawBody, {})).toBe(false);
     expect(provider.verifyWebhook(delivery!.rawBody, { "x-yc-signature": "short" })).toBe(false);
   });

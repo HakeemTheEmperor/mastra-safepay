@@ -9,11 +9,36 @@ with no payment account.
 
 ## Status
 
-Milestones **M1–M5** — tools + provider seam, the payout workflow with approval +
-settlement suspend/resume, webhook intake + dedupe + reconciliation, the
-append-only audit trail + Postgres reference store, and the experimental Yellow
-Card adapter. The remaining milestone (M6) is the reference template + example
-agent/server + README quickstart + CI. See [`docs/prd.md`](docs/prd.md).
+Feature-complete through **M1–M6**: tools + provider seam, the payout workflow
+with approval + settlement suspend/resume, webhook intake + dedupe +
+reconciliation, the append-only audit trail + Postgres reference store, the
+experimental Yellow Card adapter, and the runnable reference template with CI.
+See [`docs/prd.md`](docs/prd.md).
+
+## Quickstart (under 10 minutes, no account)
+
+```bash
+npm install
+npm run demo
+```
+
+`npm run demo` drives the payout workflow end-to-end on the in-memory provider —
+propose → human approval → submit → settlement webhook → finalize — and prints the
+append-only audit trail:
+
+```text
+   1  proposed   by agent
+   2  approved   by ada
+   3  submitted  by ada
+   4  settled    by provider
+
+  webhook outcome: resumed
+  final status:    settled
+```
+
+No payment account and no LLM key required. To explore the example agent in Mastra
+Studio, set `ANTHROPIC_API_KEY` and run `npm run dev` (Studio); start the webhook
+server with `npm run server`.
 
 ## What's in M1
 
@@ -90,12 +115,47 @@ const tools = createPaymentTools({
 // attach to an Agent: tools: { ...tools }
 ```
 
+## Reference template
+
+The runnable example lives in [`examples/src`](examples/src):
+
+- `mastra.ts` — `buildSafepay()` wires the provider, stores, payout workflow and an
+  example `treasury-agent`, and exports a `mastra` instance for `npx mastra dev`.
+- `demo.ts` — the deterministic, no-account lifecycle `npm run demo` runs.
+- `server.ts` — an Express endpoint (`POST /webhooks/payments`) that hands the raw
+  body to the webhook receiver to verify, dedupe and resume the waiting run.
+
+### Durable Postgres variant
+
+The demo uses the in-memory stores. For durability, swap them for the Postgres
+reference store — **no change to the tools or workflow**:
+
+```ts
+import { Pool } from "pg";
+import { PaymentService } from "mastra-safepay";
+import { PostgresLedger } from "mastra-safepay/store/postgres";
+
+const ledger = new PostgresLedger(new Pool({ connectionString: process.env.DATABASE_URL }));
+await ledger.migrate();
+const service = new PaymentService({
+  provider,
+  store: ledger.intents,
+  audit: ledger.audit,
+  transact: ledger.transact, // intent transition + audit row commit in one tx
+});
+```
+
 ## Develop
 
 ```bash
 npm install
-npm run typecheck
-npm test
+npm run lint        # Biome
+npm run typecheck   # tsc --noEmit
+npm test            # Vitest (CI also runs the Postgres suite via DATABASE_URL)
+npm run build
 ```
 
-All M1 correctness guarantees are proven on `MemoryProvider` with no account.
+Every correctness guarantee is proven on `MemoryProvider` with no account. CI
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint + typecheck +
+build + tests on each push, with a Postgres service that enables the gated
+atomic-rollback tests.

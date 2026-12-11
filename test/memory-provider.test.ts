@@ -26,7 +26,7 @@ describe("MemoryProvider (FR-7)", () => {
     expect(p.verifyWebhook(delivery!.rawBody, delivery!.headers)).toBe(true);
 
     // tampered body
-    expect(p.verifyWebhook(delivery!.rawBody + " ", delivery!.headers)).toBe(false);
+    expect(p.verifyWebhook(`${delivery!.rawBody} `, delivery!.headers)).toBe(false);
     // missing signature
     expect(p.verifyWebhook(delivery!.rawBody, {})).toBe(false);
     // wrong-length signature
