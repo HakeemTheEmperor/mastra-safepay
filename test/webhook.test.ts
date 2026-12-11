@@ -69,7 +69,7 @@ describe("webhook intake & resumption (FR-4)", () => {
     const intent = await startAndApprove(s);
 
     const [delivery] = s.provider.settle(intent.providerRef!);
-    const res = await s.receiver.handle(delivery!.rawBody + " ", delivery!.headers);
+    const res = await s.receiver.handle(`${delivery!.rawBody} `, delivery!.headers);
 
     expect(res).toEqual({ ok: false, outcome: "invalid-signature" });
     expect((await s.store.getById(intent.id))!.status).toBe("submitted");
