@@ -9,10 +9,11 @@ with no payment account.
 
 ## Status
 
-Milestones **M1–M4** — tools + provider seam, the payout workflow with approval +
-settlement suspend/resume, webhook intake + dedupe + reconciliation, and the
-append-only audit trail + Postgres reference store. Later milestones (Yellow Card
-adapter, reference template) build on these. See [`docs/prd.md`](docs/prd.md).
+Milestones **M1–M5** — tools + provider seam, the payout workflow with approval +
+settlement suspend/resume, webhook intake + dedupe + reconciliation, the
+append-only audit trail + Postgres reference store, and the experimental Yellow
+Card adapter. The remaining milestone (M6) is the reference template + example
+agent/server + README quickstart + CI. See [`docs/prd.md`](docs/prd.md).
 
 ## What's in M1
 
@@ -59,6 +60,19 @@ adapter, reference template) build on these. See [`docs/prd.md`](docs/prd.md).
 - Proven with `pg-mem` (schema, unique-key idempotency, append-only chain, dedupe,
   redaction) plus a real-Postgres suite gated on `DATABASE_URL` for true atomic
   rollback.
+
+## What's in M5 (experimental)
+
+- `YellowCardProvider` (at `mastra-safepay/providers/yellowcard`) — the first real
+  provider adapter, behind the same seam as `MemoryProvider`. It talks through an
+  injectable HTTP transport (default: global `fetch`), sends an `Idempotency-Key`,
+  and verifies inbound webhooks with a constant-time HMAC check.
+- **Experimental**: the exact Yellow Card payload fields and HMAC byte ordering are
+  provisional, pending sandbox confirmation (PRD R4); both are isolated so a
+  correction stays local.
+- Exercised offline against a local simulator standing in for the companion kit's
+  sandbox — including a full approved → settled lifecycle driven through the
+  **unchanged** workflow and webhook receiver, proving the seam swap (FR-7 AC).
 
 ```ts
 import {

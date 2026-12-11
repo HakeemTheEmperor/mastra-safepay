@@ -17,6 +17,10 @@
       "types": "./dist/providers/memory.d.ts",
       "default": "./dist/providers/memory.js"
     },
+    "./providers/yellowcard": {
+      "types": "./dist/providers/yellowcard.d.ts",
+      "default": "./dist/providers/yellowcard.js"
+    },
     "./store/postgres": {
       "types": "./dist/store/postgres.d.ts",
       "default": "./dist/store/postgres.js"
