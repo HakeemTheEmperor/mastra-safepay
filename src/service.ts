@@ -159,6 +159,41 @@ export class PaymentService {
   }
 
   /**
+   * Apply a settlement outcome to a submitted intent (FR-3 finalize, FR-4
+   * monotonic status). Terminal states are never overwritten, so a replayed or
+   * late event is a no-op (`applied: false`). Event-id dedupe across deliveries
+   * is the webhook receiver's job (M3); this is the state-transition guard.
+   */
+  async applySettlement(
+    intentId: string,
+    event: { status: "settled" | "failed"; providerRef?: string; eventId?: string },
+    actor = "provider",
+  ): Promise<{ intent: PaymentIntent; applied: boolean }> {
+    let intent = await this.requireIntent(intentId);
+
+    // Monotonic: a terminal intent is never re-transitioned (handles late/replayed events).
+    if (isTerminal(intent.status)) return { intent, applied: false };
+
+    if (intent.status !== "submitted") {
+      throw new ApprovalStateError(
+        `can only settle a submitted intent, not one that is ${intent.status}`,
+      );
+    }
+
+    intent = await this.store.update(intent.id, { status: event.status });
+    await this.audit.append({
+      intentId: intent.id,
+      idempotencyKey: intent.idempotencyKey,
+      transition: event.status,
+      actor,
+      meta: event.providerRef
+        ? { status: intent.status, providerRef: event.providerRef }
+        : { status: intent.status },
+    });
+    return { intent, applied: true };
+  }
+
+  /**
    * Record a declined approval (FR-1). No provider call is made and the intent
    * moves to a terminal `declined` state. Wired to `agent.declineToolCall` at
    * the agent/workflow layer; exposed here so the mechanism is unit-testable.

@@ -9,19 +9,30 @@ with no payment account.
 
 ## Status
 
-Milestone **M1** — tools + provider seam. Later milestones (payout workflow,
-webhook intake, audit/Postgres store, Yellow Card adapter, reference template)
-build on these. See [`docs/prd.md`](docs/prd.md).
+Milestones **M1–M2** — tools + provider seam, and the payout workflow with
+approval + settlement suspend/resume. Later milestones (webhook intake,
+audit/Postgres store, Yellow Card adapter, reference template) build on these.
+See [`docs/prd.md`](docs/prd.md).
 
 ## What's in M1
 
 - `PaymentProvider` seam and the deterministic `MemoryProvider` (settle / fail /
   duplicate / delay / drop a webhook on command — no account needed).
 - `PaymentService`: idempotent intent creation, approval-gated submission, decline
-  path, append-only audit, redaction on by default.
+  path, settlement finalize, append-only audit, redaction on by default.
 - `createPaymentTools({ provider, store, audit })` → an approval-gated
   `initiatePayout` (`requireApproval: true`) plus read-only `getPaymentStatus` and
   `listPayments`.
+
+## What's in M2
+
+- `createPayoutWorkflow({ service })` → a committed Mastra workflow:
+  create intent (idempotent) → **suspend for approval** → submit → **suspend for
+  settlement** → finalize. The run resumes from the settlement event and never
+  polls.
+- Snapshots persist to the configured storage provider (file-backed LibSQL in the
+  tests), so a run **survives a process restart** and resumes correctly — proven
+  end-to-end against the real Mastra engine.
 
 ```ts
 import {

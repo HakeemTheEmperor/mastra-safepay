@@ -46,6 +46,15 @@ export { PaymentService, ApprovalStateError } from "./service.js";
 export type { PaymentToolsConfig } from "./tools.js";
 export { createPaymentTools } from "./tools.js";
 
+export type { PayoutWorkflowDeps } from "./workflow.js";
+export {
+  createPayoutWorkflow,
+  payoutWorkflowInputSchema,
+  payoutWorkflowOutputSchema,
+  approvalResumeSchema,
+  settlementResumeSchema,
+} from "./workflow.js";
+
 // Convenience re-export; also available at the `mastra-safepay/providers/memory`
 // subpath for tree-shaking.
 export { MemoryProvider } from "./providers/memory.js";
