@@ -9,10 +9,10 @@ with no payment account.
 
 ## Status
 
-Milestones **M1–M2** — tools + provider seam, and the payout workflow with
-approval + settlement suspend/resume. Later milestones (webhook intake,
-audit/Postgres store, Yellow Card adapter, reference template) build on these.
-See [`docs/prd.md`](docs/prd.md).
+Milestones **M1–M3** — tools + provider seam, the payout workflow with approval +
+settlement suspend/resume, and webhook intake + dedupe + reconciliation. Later
+milestones (audit/Postgres store, Yellow Card adapter, reference template) build
+on these. See [`docs/prd.md`](docs/prd.md).
 
 ## What's in M1
 
@@ -33,6 +33,19 @@ See [`docs/prd.md`](docs/prd.md).
 - Snapshots persist to the configured storage provider (file-backed LibSQL in the
   tests), so a run **survives a process restart** and resumes correctly — proven
   end-to-end against the real Mastra engine.
+
+## What's in M3
+
+- `createWebhookReceiver({ provider, intents, seen, resumer })` → `handle(rawBody,
+  headers)`: verifies the webhook **before** parsing, dedupes on the provider event
+  id, maps it to the waiting run and resumes it **at most once**. Non-terminal
+  events never drive settlement; status is monotonic. Framework-free (takes a
+  `resumer` callback).
+- `createWorkflowResumer(workflow)` — the Mastra-backed resumer; treats an
+  already-resolved/claimed run as a no-op.
+- `reconcilePayments(...)` (and `createReconcileStep`) — finds payouts whose
+  settlement webhook never arrived and drives them to terminal **exactly once**; a
+  late real webhook afterwards changes nothing.
 
 ```ts
 import {

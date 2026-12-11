@@ -154,6 +154,16 @@ export class MemoryProvider implements PaymentProvider {
     return opts.duplicate ? [delivery, { ...delivery }] : [delivery];
   }
 
+  /** Build a signed delivery for an arbitrary event — a fixture for edge cases
+   * the settle/fail helpers don't cover (e.g. a non-terminal "pending" event). */
+  signedWebhook(event: {
+    eventId: string;
+    providerRef: string;
+    status: ProviderStatus;
+  }): WebhookDelivery {
+    return this.buildDelivery(event);
+  }
+
   private buildDelivery(
     event: { eventId: string; providerRef: string; status: ProviderStatus },
     delayMs?: number,

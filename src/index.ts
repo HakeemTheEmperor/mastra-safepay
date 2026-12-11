@@ -55,6 +55,24 @@ export {
   settlementResumeSchema,
 } from "./workflow.js";
 
+export type {
+  SettlementResume,
+  ResumeOutcome,
+  WorkflowResumer,
+  WebhookSeenStore,
+  WebhookReceiver,
+  WebhookReceiverConfig,
+  WebhookResult,
+  WebhookOutcome,
+} from "./webhook.js";
+export { createWebhookReceiver, InMemoryWebhookSeen } from "./webhook.js";
+
+export { createWorkflowResumer } from "./resumer.js";
+
+export type { ReconcileConfig, ReconcileReport } from "./reconcile.js";
+export { reconcilePayments, reconcileEventId } from "./reconcile.js";
+export { createReconcileStep } from "./reconcile-step.js";
+
 // Convenience re-export; also available at the `mastra-safepay/providers/memory`
 // subpath for tree-shaking.
 export { MemoryProvider } from "./providers/memory.js";

@@ -11,6 +11,8 @@ import type { PaymentIntent } from "./types.js";
 export interface IntentStore {
   getById(id: string): Promise<PaymentIntent | undefined>;
   getByKey(idempotencyKey: string): Promise<PaymentIntent | undefined>;
+  /** Look up by provider reference — the webhook/reconcile mapping key (FR-4/6). */
+  getByProviderRef(providerRef: string): Promise<PaymentIntent | undefined>;
   /**
    * Insert a new intent. Rejects with {@link DuplicateKeyError} if the
    * idempotency key is already present — callers treat that as "already exists".
@@ -51,6 +53,13 @@ export class InMemoryIntentStore implements IntentStore {
   async getByKey(idempotencyKey: string): Promise<PaymentIntent | undefined> {
     const id = this.idByKey.get(idempotencyKey);
     return id ? this.getById(id) : undefined;
+  }
+
+  async getByProviderRef(providerRef: string): Promise<PaymentIntent | undefined> {
+    for (const row of this.byId.values()) {
+      if (row.providerRef === providerRef) return { ...row };
+    }
+    return undefined;
   }
 
   async insert(intent: PaymentIntent): Promise<PaymentIntent> {

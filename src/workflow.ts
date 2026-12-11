@@ -62,13 +62,14 @@ export function createPayoutWorkflow(deps: PayoutWorkflowDeps) {
   const { service } = deps;
   const id = deps.id ?? "payoutWorkflow";
 
-  // 1. Create the intent, idempotently. No money moves here.
+  // 1. Create the intent, idempotently. No money moves here. The run id is
+  //    stamped on the intent so the settlement webhook can map back to this run.
   const createIntentStep = createStep({
     id: "create-intent",
     inputSchema: payoutWorkflowInputSchema,
     outputSchema: intentRefSchema,
-    execute: async ({ inputData }) => {
-      const { intent } = await service.propose(inputData, "agent");
+    execute: async ({ inputData, runId }) => {
+      const { intent } = await service.propose({ ...inputData, runId }, "agent");
       return { intentId: intent.id, idempotencyKey: intent.idempotencyKey };
     },
   });
