@@ -13,10 +13,22 @@ import { isTerminal, type PaymentIntent, type PayoutInput } from "./types.js";
  * tools in `tools.ts` are a thin wiring layer over this; the payout workflow
  * (M2) will drive the same methods across its suspend/resume steps.
  */
+/**
+ * Runs a paired intent-transition + audit-row write atomically (FR-5 / D2 / §9).
+ * The default runs the two writes inline; the Postgres store supplies one that
+ * wraps them in a single DB transaction so an audit row and the transition it
+ * records always commit together or not at all.
+ */
+export type Transactor = <T>(
+  fn: (scope: { store: IntentStore; audit: Audit }) => Promise<T>,
+) => Promise<T>;
+
 export interface PaymentServiceDeps {
   provider: PaymentProvider;
   store: IntentStore;
   audit: Audit;
+  /** Atomic transition+audit writer. Defaults to an inline (non-transactional) pass. */
+  transact?: Transactor;
   /** Injectable clock for deterministic tests. */
   now?: () => string;
   /** Injectable id factory for deterministic tests. */
@@ -42,6 +54,7 @@ export class PaymentService {
   private readonly audit: Audit;
   private readonly now: () => string;
   private readonly newId: () => string;
+  private readonly transact: Transactor;
 
   constructor(deps: PaymentServiceDeps) {
     this.provider = deps.provider;
@@ -49,6 +62,8 @@ export class PaymentService {
     this.audit = deps.audit;
     this.now = deps.now ?? (() => new Date().toISOString());
     this.newId = deps.newId ?? (() => randomUUID());
+    this.transact =
+      deps.transact ?? ((fn) => fn({ store: this.store, audit: this.audit }));
   }
 
   /**
@@ -80,7 +95,21 @@ export class PaymentService {
 
     let intent: PaymentIntent;
     try {
-      intent = await this.store.insert(draft);
+      intent = await this.transact(async ({ store, audit }) => {
+        const inserted = await store.insert(draft);
+        await audit.append({
+          intentId: inserted.id,
+          idempotencyKey: key,
+          transition: "proposed",
+          actor,
+          meta: {
+            amount: inserted.amount,
+            currency: inserted.currency,
+            status: inserted.status,
+          },
+        });
+        return inserted;
+      });
     } catch (err) {
       // Lost a race on the unique key — fold into the winner (still idempotent).
       if (err instanceof DuplicateKeyError) {
@@ -90,13 +119,6 @@ export class PaymentService {
       throw err;
     }
 
-    await this.audit.append({
-      intentId: intent.id,
-      idempotencyKey: key,
-      transition: "proposed",
-      actor,
-      meta: { amount: intent.amount, currency: intent.currency, status: intent.status },
-    });
     return { intent, created: true };
   }
 
@@ -127,16 +149,22 @@ export class PaymentService {
     }
 
     if (intent.status === "proposed") {
-      intent = await this.store.update(intent.id, { status: "approved" });
-      await this.audit.append({
-        intentId: intent.id,
-        idempotencyKey: intent.idempotencyKey,
-        transition: "approved",
-        actor,
-        meta: { status: intent.status },
+      intent = await this.transact(async ({ store, audit }) => {
+        const up = await store.update(intent.id, { status: "approved" });
+        await audit.append({
+          intentId: up.id,
+          idempotencyKey: up.idempotencyKey,
+          transition: "approved",
+          actor,
+          meta: { status: up.status },
+        });
+        return up;
       });
     }
 
+    // The provider call sits BETWEEN transactions on purpose: it is an external
+    // side effect and must not hold a DB transaction open. Idempotency on the
+    // key (provider + unique constraint) keeps this exactly-once.
     const payment = await this.provider.createPayment({
       idempotencyKey: intent.idempotencyKey,
       amount: intent.amount,
@@ -144,16 +172,19 @@ export class PaymentService {
       destination: intent.destination,
     });
 
-    intent = await this.store.update(intent.id, {
-      providerRef: payment.providerRef,
-      status: "submitted",
-    });
-    await this.audit.append({
-      intentId: intent.id,
-      idempotencyKey: intent.idempotencyKey,
-      transition: "submitted",
-      actor,
-      meta: { status: intent.status, providerRef: payment.providerRef },
+    intent = await this.transact(async ({ store, audit }) => {
+      const up = await store.update(intent.id, {
+        providerRef: payment.providerRef,
+        status: "submitted",
+      });
+      await audit.append({
+        intentId: up.id,
+        idempotencyKey: up.idempotencyKey,
+        transition: "submitted",
+        actor,
+        meta: { status: up.status, providerRef: payment.providerRef },
+      });
+      return up;
     });
     return { intent, duplicate: false };
   }
@@ -180,15 +211,18 @@ export class PaymentService {
       );
     }
 
-    intent = await this.store.update(intent.id, { status: event.status });
-    await this.audit.append({
-      intentId: intent.id,
-      idempotencyKey: intent.idempotencyKey,
-      transition: event.status,
-      actor,
-      meta: event.providerRef
-        ? { status: intent.status, providerRef: event.providerRef }
-        : { status: intent.status },
+    intent = await this.transact(async ({ store, audit }) => {
+      const up = await store.update(intent.id, { status: event.status });
+      await audit.append({
+        intentId: up.id,
+        idempotencyKey: up.idempotencyKey,
+        transition: event.status,
+        actor,
+        meta: event.providerRef
+          ? { status: up.status, providerRef: event.providerRef }
+          : { status: up.status },
+      });
+      return up;
     });
     return { intent, applied: true };
   }
@@ -209,13 +243,16 @@ export class PaymentService {
     }
     if (isTerminal(intent.status)) return intent;
 
-    intent = await this.store.update(intent.id, { status: "declined" });
-    await this.audit.append({
-      intentId: intent.id,
-      idempotencyKey: intent.idempotencyKey,
-      transition: "declined",
-      actor,
-      meta: reason ? { status: intent.status, reason } : { status: intent.status },
+    intent = await this.transact(async ({ store, audit }) => {
+      const up = await store.update(intent.id, { status: "declined" });
+      await audit.append({
+        intentId: up.id,
+        idempotencyKey: up.idempotencyKey,
+        transition: "declined",
+        actor,
+        meta: reason ? { status: up.status, reason } : { status: up.status },
+      });
+      return up;
     });
     return intent;
   }

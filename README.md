@@ -9,10 +9,10 @@ with no payment account.
 
 ## Status
 
-Milestones **M1–M3** — tools + provider seam, the payout workflow with approval +
-settlement suspend/resume, and webhook intake + dedupe + reconciliation. Later
-milestones (audit/Postgres store, Yellow Card adapter, reference template) build
-on these. See [`docs/prd.md`](docs/prd.md).
+Milestones **M1–M4** — tools + provider seam, the payout workflow with approval +
+settlement suspend/resume, webhook intake + dedupe + reconciliation, and the
+append-only audit trail + Postgres reference store. Later milestones (Yellow Card
+adapter, reference template) build on these. See [`docs/prd.md`](docs/prd.md).
 
 ## What's in M1
 
@@ -46,6 +46,19 @@ on these. See [`docs/prd.md`](docs/prd.md).
 - `reconcilePayments(...)` (and `createReconcileStep`) — finds payouts whose
   settlement webhook never arrived and drives them to terminal **exactly once**; a
   late real webhook afterwards changes nothing.
+
+## What's in M4
+
+- `PostgresLedger` (at `mastra-safepay/store/postgres`) — the reference tables
+  `mp_payment_intent`, `mp_audit` (append-only), `mp_webhook_seen`, over an
+  injected `pg.Pool` (the module imports only pg's types; `pg` is an optional
+  peer).
+- A `Transactor` seam on `PaymentService`: the intent transition and its audit row
+  commit in **one transaction** (D2). The in-memory default runs inline; the
+  Postgres ledger wraps them in `BEGIN/COMMIT`, rolling both back on failure.
+- Proven with `pg-mem` (schema, unique-key idempotency, append-only chain, dedupe,
+  redaction) plus a real-Postgres suite gated on `DATABASE_URL` for true atomic
+  rollback.
 
 ```ts
 import {

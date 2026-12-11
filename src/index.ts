@@ -40,7 +40,7 @@ export {
   IntentNotFoundError,
 } from "./store.js";
 
-export type { PaymentServiceDeps, SubmitResult } from "./service.js";
+export type { PaymentServiceDeps, SubmitResult, Transactor } from "./service.js";
 export { PaymentService, ApprovalStateError } from "./service.js";
 
 export type { PaymentToolsConfig } from "./tools.js";
@@ -76,3 +76,7 @@ export { createReconcileStep } from "./reconcile-step.js";
 // Convenience re-export; also available at the `mastra-safepay/providers/memory`
 // subpath for tree-shaking.
 export { MemoryProvider } from "./providers/memory.js";
+
+// The Postgres reference store is exposed at the `mastra-safepay/store/postgres`
+// subpath (it needs the optional `pg` peer); not re-exported here to keep the
+// root entry free of the pg type dependency.
