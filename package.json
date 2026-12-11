@@ -1,0 +1,38 @@
+{
+  "name": "mastra-safepay",
+  "version": "0.1.0",
+  "description": "Safe-by-default money-movement tool pack for Mastra: approval-gated, idempotent payout tools behind a provider seam.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./providers/memory": {
+      "types": "./dist/providers/memory.d.ts",
+      "default": "./dist/providers/memory.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "peerDependencies": {
+    "@mastra/core": ">=1.0.0",
+    "zod": "^3.25.0 || ^4.0.0"
+  },
+  "devDependencies": {
+    "@mastra/core": "^1.89.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0",
+    "zod": "^4.6.7"
+  }
+}

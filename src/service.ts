@@ -1,0 +1,220 @@
+import { randomUUID } from "node:crypto";
+import type { Audit } from "./audit.js";
+import { resolveIdempotencyKey } from "./idempotency.js";
+import type { PaymentProvider } from "./provider.js";
+import { DuplicateKeyError, type IntentStore, IntentNotFoundError } from "./store.js";
+import { isTerminal, type PaymentIntent, type PayoutInput } from "./types.js";
+
+/**
+ * PaymentService — the provider-agnostic core the tools delegate to (FR-1/2/5).
+ *
+ * It is deliberately independent of the Mastra agent/stream runtime so the
+ * correctness guarantees are unit-testable with no agent and no account. The
+ * tools in `tools.ts` are a thin wiring layer over this; the payout workflow
+ * (M2) will drive the same methods across its suspend/resume steps.
+ */
+export interface PaymentServiceDeps {
+  provider: PaymentProvider;
+  store: IntentStore;
+  audit: Audit;
+  /** Injectable clock for deterministic tests. */
+  now?: () => string;
+  /** Injectable id factory for deterministic tests. */
+  newId?: () => string;
+}
+
+export interface SubmitResult {
+  intent: PaymentIntent;
+  /** True when this call hit an already-submitted intent (idempotent replay). */
+  duplicate: boolean;
+}
+
+export class ApprovalStateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ApprovalStateError";
+  }
+}
+
+export class PaymentService {
+  private readonly provider: PaymentProvider;
+  private readonly store: IntentStore;
+  private readonly audit: Audit;
+  private readonly now: () => string;
+  private readonly newId: () => string;
+
+  constructor(deps: PaymentServiceDeps) {
+    this.provider = deps.provider;
+    this.store = deps.store;
+    this.audit = deps.audit;
+    this.now = deps.now ?? (() => new Date().toISOString());
+    this.newId = deps.newId ?? (() => randomUUID());
+  }
+
+  /**
+   * Create a `proposed` intent, idempotently. A repeat with the same key returns
+   * the original intent and writes no new rows (FR-2).
+   */
+  async propose(
+    input: PayoutInput,
+    actor = "agent",
+  ): Promise<{ intent: PaymentIntent; created: boolean }> {
+    const key = resolveIdempotencyKey(input);
+
+    const existing = await this.store.getByKey(key);
+    if (existing) return { intent: existing, created: false };
+
+    const ts = this.now();
+    const draft: PaymentIntent = {
+      id: this.newId(),
+      idempotencyKey: key,
+      amount: input.amount,
+      currency: input.currency,
+      destination: input.destination,
+      status: "proposed",
+      provider: this.provider.name,
+      ...(input.runId !== undefined ? { runId: input.runId } : {}),
+      createdAt: ts,
+      updatedAt: ts,
+    };
+
+    let intent: PaymentIntent;
+    try {
+      intent = await this.store.insert(draft);
+    } catch (err) {
+      // Lost a race on the unique key — fold into the winner (still idempotent).
+      if (err instanceof DuplicateKeyError) {
+        const winner = await this.store.getByKey(key);
+        if (winner) return { intent: winner, created: false };
+      }
+      throw err;
+    }
+
+    await this.audit.append({
+      intentId: intent.id,
+      idempotencyKey: key,
+      transition: "proposed",
+      actor,
+      meta: { amount: intent.amount, currency: intent.currency, status: intent.status },
+    });
+    return { intent, created: true };
+  }
+
+  /**
+   * Approve (if still proposed) and submit a payout to the provider. This is the
+   * post-approval action the `initiatePayout` tool runs: `requireApproval`
+   * guarantees it only executes once a human has approved (FR-1).
+   *
+   * Idempotent on the key: a second call once submitted returns the same intent
+   * and makes no second provider call (FR-2 / D2).
+   */
+  async approveAndSubmit(
+    input: PayoutInput,
+    actor = "operator",
+  ): Promise<SubmitResult> {
+    const { intent } = await this.propose(input, "agent");
+    return this.submit(intent.id, actor);
+  }
+
+  /** Submit an existing intent by id. Separated so the workflow (M2) can call it. */
+  async submit(intentId: string, actor = "operator"): Promise<SubmitResult> {
+    let intent = await this.requireIntent(intentId);
+
+    // Already submitted (or beyond): idempotent replay, no second provider call.
+    if (intent.providerRef) return { intent, duplicate: true };
+    if (intent.status === "declined") {
+      throw new ApprovalStateError("cannot submit a declined intent");
+    }
+
+    if (intent.status === "proposed") {
+      intent = await this.store.update(intent.id, { status: "approved" });
+      await this.audit.append({
+        intentId: intent.id,
+        idempotencyKey: intent.idempotencyKey,
+        transition: "approved",
+        actor,
+        meta: { status: intent.status },
+      });
+    }
+
+    const payment = await this.provider.createPayment({
+      idempotencyKey: intent.idempotencyKey,
+      amount: intent.amount,
+      currency: intent.currency,
+      destination: intent.destination,
+    });
+
+    intent = await this.store.update(intent.id, {
+      providerRef: payment.providerRef,
+      status: "submitted",
+    });
+    await this.audit.append({
+      intentId: intent.id,
+      idempotencyKey: intent.idempotencyKey,
+      transition: "submitted",
+      actor,
+      meta: { status: intent.status, providerRef: payment.providerRef },
+    });
+    return { intent, duplicate: false };
+  }
+
+  /**
+   * Record a declined approval (FR-1). No provider call is made and the intent
+   * moves to a terminal `declined` state. Wired to `agent.declineToolCall` at
+   * the agent/workflow layer; exposed here so the mechanism is unit-testable.
+   */
+  async decline(
+    ref: { intentId?: string; idempotencyKey?: string },
+    actor = "operator",
+    reason?: string,
+  ): Promise<PaymentIntent> {
+    let intent = await this.resolve(ref);
+    if (intent.providerRef) {
+      throw new ApprovalStateError("cannot decline an already-submitted intent");
+    }
+    if (isTerminal(intent.status)) return intent;
+
+    intent = await this.store.update(intent.id, { status: "declined" });
+    await this.audit.append({
+      intentId: intent.id,
+      idempotencyKey: intent.idempotencyKey,
+      transition: "declined",
+      actor,
+      meta: reason ? { status: intent.status, reason } : { status: intent.status },
+    });
+    return intent;
+  }
+
+  async getStatus(ref: {
+    intentId?: string;
+    idempotencyKey?: string;
+  }): Promise<PaymentIntent> {
+    return this.resolve(ref);
+  }
+
+  async list(filter?: {
+    status?: PaymentIntent["status"];
+    limit?: number;
+  }): Promise<PaymentIntent[]> {
+    return this.store.list(filter);
+  }
+
+  private async resolve(ref: {
+    intentId?: string;
+    idempotencyKey?: string;
+  }): Promise<PaymentIntent> {
+    if (ref.intentId) return this.requireIntent(ref.intentId);
+    if (ref.idempotencyKey) {
+      const found = await this.store.getByKey(ref.idempotencyKey);
+      if (found) return found;
+      throw new IntentNotFoundError(ref.idempotencyKey);
+    }
+    throw new IntentNotFoundError("<no intentId or idempotencyKey given>");
+  }
+
+  private async requireIntent(id: string): Promise<PaymentIntent> {
+    const intent = await this.store.getById(id);
+    if (!intent) throw new IntentNotFoundError(id);
+    return intent;
+  }
+}
