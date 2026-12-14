@@ -159,12 +159,13 @@ export class YellowCardProvider implements PaymentProvider {
   }
 
   /**
-   * The inbound-HMAC byte-check (R4): HMAC-SHA256 over the raw body, hex-encoded.
-   * The exact preimage (e.g. whether a timestamp is prepended) is pending sandbox
+   * The inbound-HMAC byte-check (R4): base64 HMAC-SHA256 over the raw body, as
+   * the companion yellowcard-webhooks kit verifies X-YC-Signature. The exact
+   * preimage (e.g. whether a timestamp is prepended) is still pending sandbox
    * confirmation; keep this the single place that would change.
    */
   private computeSignature(rawBody: string): string {
-    return createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
+    return createHmac("sha256", this.webhookSecret).update(rawBody).digest("base64");
   }
 }
 

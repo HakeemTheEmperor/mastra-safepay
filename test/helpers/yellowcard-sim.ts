@@ -96,6 +96,7 @@ export class YellowCardSimulator {
   }
 
   private sign(rawBody: string): string {
-    return createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
+    // Base64 HMAC-SHA256, matching the adapter and the yellowcard-webhooks kit.
+    return createHmac("sha256", this.webhookSecret).update(rawBody).digest("base64");
   }
 }

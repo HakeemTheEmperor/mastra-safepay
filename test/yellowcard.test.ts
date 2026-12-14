@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { Mastra } from "@mastra/core";
 import { LibSQLStore } from "@mastra/libsql";
 import { describe, expect, it } from "vitest";
@@ -64,6 +65,21 @@ describe("YellowCardProvider (FR-7, experimental)", () => {
     expect(provider.verifyWebhook(`${delivery!.rawBody} `, delivery!.headers)).toBe(false);
     expect(provider.verifyWebhook(delivery!.rawBody, {})).toBe(false);
     expect(provider.verifyWebhook(delivery!.rawBody, { "x-yc-signature": "short" })).toBe(false);
+  });
+
+  it("accepts a base64 signature and rejects a hex one (X-YC-Signature contract)", async () => {
+    const { sim, provider } = makeProvider();
+    const { providerRef } = await provider.createPayment(req);
+    const [delivery] = sim.settle(providerRef);
+
+    // The simulator signs base64 — accepted.
+    const base64Sig = createHmac("sha256", SECRET).update(delivery!.rawBody).digest("base64");
+    expect(delivery!.headers["x-yc-signature"]).toBe(base64Sig);
+    expect(provider.verifyWebhook(delivery!.rawBody, delivery!.headers)).toBe(true);
+
+    // The same body signed as hex (the old, wrong encoding) — rejected.
+    const hexSig = createHmac("sha256", SECRET).update(delivery!.rawBody).digest("hex");
+    expect(provider.verifyWebhook(delivery!.rawBody, { "x-yc-signature": hexSig })).toBe(false);
   });
 
   it("parses a verified event into the common shape", async () => {
