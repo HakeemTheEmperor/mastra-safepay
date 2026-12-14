@@ -7,6 +7,18 @@ with no payment account.
 
 > Unofficial community package. Not affiliated with or endorsed by Mastra. MIT.
 
+## Why this exists
+
+Mastra advertises a "Financial Services" solution, yet its docs carry no payments,
+ledger, or money-movement material — and an agent that can spend money is exactly
+the "destructive action" Mastra's own human-in-the-loop docs name as the case for
+approval gating. This pack is the missing safe-by-default pattern: nothing moves
+without explicit human approval, retries never double-spend, and asynchronous
+settlement is handled with workflow suspend/resume rather than blocking a run or
+returning "done" on submit. It's an unofficial community project built on Mastra's
+real primitives — `createTool`'s `requireApproval` and `createWorkflow`'s
+suspend/resume — not a fork or a reimplementation.
+
 ## Status
 
 Feature-complete through **M1–M6**: tools + provider seam, the payout workflow
